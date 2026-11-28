@@ -3,6 +3,12 @@
 2026-11-26 - version 5.0.0
 * Update - WordPress 7.2 compatible.
 * Update - WooCommerce 11.3 compatible.
+* Dev - Removes the class, object and name properties and columns from the capability object and table.
+* Update - Removed dropped attributes handling from capabilities management section.
+* Dev - Refactored capabilities class and removed handling of dropped properties.
+* Dev - Refactored user capability class.
+* Dev - Revised update paths in controller.
+* Fix - Assure plugin version is recorded on successful update and activation.
 
 2026-11-25 - version 4.10.0
 * Update - WordPress 7.2 compatible.

@@ -23,6 +23,8 @@ if ( !defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// @todo use com\itthinx\groups\Permission;
+
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
 
 /**
@@ -354,9 +356,9 @@ class Groups_Controller {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( $wpdb->get_var( "SHOW TABLES LIKE '$group_table'" ) != $group_table ) {
 			$queries[] = "CREATE TABLE IF NOT EXISTS $group_table (
-				group_id     BIGINT(20) UNSIGNED NOT NULL auto_increment,
-				parent_id    BIGINT(20) DEFAULT NULL,
-				creator_id   BIGINT(20) DEFAULT NULL,
+				group_id     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+				parent_id    BIGINT DEFAULT NULL,
+				creator_id   BIGINT DEFAULT NULL,
 				datetime     DATETIME DEFAULT NULL,
 				name         VARCHAR(100) NOT NULL,
 				description  LONGTEXT DEFAULT NULL,
@@ -368,23 +370,19 @@ class Groups_Controller {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( $wpdb->get_var( "SHOW TABLES LIKE '$capability_table'" ) != $capability_table ) {
 			$queries[] = "CREATE TABLE IF NOT EXISTS $capability_table (
-				capability_id BIGINT(20) UNSIGNED NOT NULL auto_increment,
+				capability_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 				capability    VARCHAR(255) NOT NULL,
-				class         VARCHAR(255) DEFAULT NULL,
-				object        VARCHAR(255) DEFAULT NULL,
-				name          VARCHAR(100) DEFAULT NULL,
 				description   LONGTEXT DEFAULT NULL,
 				PRIMARY KEY   (capability_id),
-				UNIQUE INDEX  capability (capability(100)),
-				INDEX         capability_kco (capability(20),class(20),object(20))
+				UNIQUE INDEX  capability (capability(100))
 			) $charset_collate;";
 		}
 		$user_group_table = _groups_get_tablename( 'user_group' );
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( $wpdb->get_var( "SHOW TABLES LIKE '$user_group_table'" ) != $user_group_table ) {
 			$queries[] = "CREATE TABLE IF NOT EXISTS $user_group_table (
-				user_id     bigint(20) unsigned NOT NULL,
-				group_id    bigint(20) unsigned NOT NULL,
+				user_id     BIGINT UNSIGNED NOT NULL,
+				group_id    BIGINT UNSIGNED NOT NULL,
 				PRIMARY KEY (user_id, group_id),
 				INDEX       user_group_gu (group_id,user_id)
 			) $charset_collate;";
@@ -393,20 +391,24 @@ class Groups_Controller {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( $wpdb->get_var( "SHOW TABLES LIKE '$user_capability_table'" ) != $user_capability_table ) {
 			$queries[] = "CREATE TABLE IF NOT EXISTS $user_capability_table (
-				user_id       bigint(20) unsigned NOT NULL,
-				capability_id bigint(20) unsigned NOT NULL,
-				PRIMARY KEY   (user_id, capability_id),
-				INDEX         user_capability_cu (capability_id,user_id)
+				user_id            BIGINT UNSIGNED NOT NULL,
+				capability_id      BIGINT UNSIGNED NOT NULL,
+				`class`            VARCHAR(100) NOT NULL DEFAULT '',
+				`type`             VARCHAR(100) NOT NULL DEFAULT '',
+				object_id          BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				PRIMARY KEY        (user_id, capability_id, `class`, `type`, object_id)
 			) $charset_collate;";
 		}
 		$group_capability_table = _groups_get_tablename( 'group_capability' );
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( $wpdb->get_var( "SHOW TABLES LIKE '$group_capability_table'" ) != $group_capability_table ) {
 			$queries[] = "CREATE TABLE IF NOT EXISTS $group_capability_table (
-				group_id      bigint(20) unsigned NOT NULL,
-				capability_id bigint(20) unsigned NOT NULL,
-				PRIMARY KEY   (group_id, capability_id),
-				INDEX         group_capability_cg (capability_id,group_id)
+				group_id            BIGINT UNSIGNED NOT NULL,
+				capability_id       BIGINT UNSIGNED NOT NULL,
+				`class`             VARCHAR(100) NOT NULL DEFAULT '',
+				`type`              VARCHAR(100) NOT NULL DEFAULT '',
+				object_id           BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				PRIMARY KEY         (group_id, capability_id, `class`, `type`, object_id)
 			) $charset_collate;";
 		}
 		if ( !empty( $queries ) ) {
@@ -450,18 +452,14 @@ class Groups_Controller {
 			Groups_Options::update_option( GROUPS_LEGACY_ENABLE, false );
 		}
 
-		// run update procedure if newer version is installed
-		if ( $previous_version ) {
-			if ( version_compare( $previous_version, $groups_version ) < 0 ) {
-				if ( self::update( $previous_version ) ) {
-					if ( update_option( 'groups_plugin_version', $groups_version ) ) {
-						set_transient( 'groups_plugin_updated', true, 60 );
-					}
-				} else {
-					$groups_admin_messages[] = '<div class="error">Updating Groups plugin core <em>failed</em>.</div>';
-				}
+		// run update procedure if the previous version is '' (unknown) or previous to the current version 
+		if ( version_compare( $previous_version, $groups_version ) < 0 ) {
+			$updated = self::update( $previous_version );
+			if ( $updated === false ) {
+				$groups_admin_messages[] = '<div class="error">Updating Groups plugin core <em>failed</em>.</div>';
 			}
 		}
+
 	}
 
 	/**
@@ -471,63 +469,139 @@ class Groups_Controller {
 
 		global $wpdb, $groups_admin_messages;
 
+		// avoid script timeout and abort
+		self::set_time_limit( 0 );
+		self::ignore_user_abort( true );
+
+		$errors = array();
 		$result = true;
 
 		$sem_id = self::sem_get( self::get_sem_key() );
 		if ( ( $sem_id === false ) || self::sem_acquire( $sem_id ) ) {
+
 			$queries = array();
-			switch ( $previous_version ) {
-				case '1.0.0' :
-					$capability_table = _groups_get_tablename( 'capability' );
-					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					if ( $wpdb->get_var( "SHOW TABLES LIKE '$capability_table'" ) == $capability_table ) {
-						// increase column sizes
-						$queries[] = "ALTER TABLE $capability_table MODIFY capability VARCHAR(255) UNIQUE NOT NULL;";
-						$queries[] = "ALTER TABLE $capability_table MODIFY class VARCHAR(255) DEFAULT NULL;";
-						$queries[] = "ALTER TABLE $capability_table MODIFY object VARCHAR(255) DEFAULT NULL;";
-						// correct capabilities
-						$queries[] = "UPDATE $capability_table SET capability='delete_published_pages' WHERE capability='delete_published_pag';";
-						$queries[] = "UPDATE $capability_table SET capability='delete_published_posts' WHERE capability='delete_published_pos';";
-						// fix hideously big index
-						$queries[] = "ALTER TABLE $capability_table DROP INDEX capability_kco;";
-						$queries[] = "ALTER TABLE $capability_table ADD INDEX capability_kco (capability(20),class(20),object(20));";
+
+			// assumes previous version stored
+			if ( !empty( $previous_version ) && version_compare( $previous_version, '1.1.6' ) < 0 ) {
+				Groups_Options::update_option( Groups_Post_Access::READ_POST_CAPABILITIES, array( Groups_Post_Access::READ_POST_CAPABILITY ) );
+				$wpdb->query( $wpdb->prepare( "UPDATE $wpdb->postmeta SET meta_value = %s WHERE meta_key = %s", Groups_Post_Access::READ_POST_CAPABILITY, Groups_Post_Access::POSTMETA_PREFIX . Groups_Post_Access::READ_POST_CAPABILITY ) );
+			}
+
+			// below conditions without check for !empty( $previous_version ) correspond to
+			// unkown previous version '' (e.g. direct update without previously stored value)
+
+			if ( version_compare( $previous_version, '1.0.0' ) < 0 ) {
+				// 1.0.0-beta-1 used VARCHAR(20)
+				$capability_table = _groups_get_tablename( 'capability' );
+				$col = $wpdb->get_results( "SHOW COLUMNS FROM $capability_table WHERE field = 'capability' AND LOWER(type) != 'varchar(255)';" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( is_array( $col ) && count( $col ) === 0 ) {
+					$queries[] = "ALTER TABLE $capability_table MODIFY capability VARCHAR(255) NOT NULL;";
+					$queries[] = "UPDATE $capability_table SET capability='delete_published_pages' WHERE capability='delete_published_pag';";
+					$queries[] = "UPDATE $capability_table SET capability='delete_published_posts' WHERE capability='delete_published_pos';";
+				} else {
+					if ( !empty( $wpdb->last_error ) ) {
+						$errors[] = $wpdb->last_error;
 					}
-					break;
-				case '1.0.0-beta-3d' :
-					$capability_table = _groups_get_tablename( 'capability' );
-					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					if ( $wpdb->get_var( "SHOW TABLES LIKE '$capability_table'" ) == $capability_table ) {
-						// increase column sizes
-						$queries[] = "ALTER TABLE $capability_table MODIFY capability VARCHAR(255) UNIQUE NOT NULL;";
-						$queries[] = "ALTER TABLE $capability_table MODIFY class VARCHAR(255) DEFAULT NULL;";
-						$queries[] = "ALTER TABLE $capability_table MODIFY object VARCHAR(255) DEFAULT NULL;";
-						// correct capabilities
-						$queries[] = "UPDATE $capability_table SET capability='delete_published_pages' WHERE capability='delete_published_pag';";
-						$queries[] = "UPDATE $capability_table SET capability='delete_published_posts' WHERE capability='delete_published_pos';";
+				}
+			}
+
+			if ( version_compare( $previous_version, '1.5.1' ) < 0 ) {
+				// <= 1.5.0 used full or smaller index size
+				$idx = $wpdb->get_results( "SHOW INDEX FROM $capability_table WHERE key_name = 'capability' AND sub_part != 100;" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( is_array( $idx ) && count( $idx ) > 0 ) {
+					$queries[] = "ALTER TABLE $capability_table DROP INDEX capability, ADD UNIQUE INDEX capability(capability(100));";
+				} else {
+					if ( !empty( $wpdb->last_error ) ) {
+						$errors[] = $wpdb->last_error;
 					}
-					break;
-				default :
-					if ( !empty( $previous_version ) ) {
-						if ( version_compare( $previous_version, '1.1.6' ) < 0 ) {
-							Groups_Options::update_option( Groups_Post_Access::READ_POST_CAPABILITIES, array( Groups_Post_Access::READ_POST_CAPABILITY ) );
-							$wpdb->query( $wpdb->prepare( "UPDATE $wpdb->postmeta SET meta_value = %s WHERE meta_key = %s", Groups_Post_Access::READ_POST_CAPABILITY, Groups_Post_Access::POSTMETA_PREFIX . Groups_Post_Access::READ_POST_CAPABILITY ) );
-						}
-						if ( version_compare( $previous_version, '1.5.1' ) < 0 ) {
-							$capability_table = _groups_get_tablename( 'capability' );
-							$queries[] = "ALTER TABLE $capability_table DROP INDEX capability, ADD UNIQUE INDEX capability(capability(100));";
-						}
+				}
+			}
+
+			// update from lower or unknown version when $previous_version is ''
+			if ( version_compare( $previous_version, '5.0.0' ) < 0 ) {
+
+				// revise capability table
+				// drop the capability_kco index and certain columns
+				$capability_table = _groups_get_tablename( 'capability' );
+				$idx = $wpdb->get_results( "SHOW INDEX FROM $capability_table WHERE key_name = 'capability_kco';" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( is_array( $idx ) && count( $idx ) > 0 ) {
+					$queries[] = "ALTER TABLE $capability_table DROP INDEX capability_kco, DROP COLUMN class, DROP COLUMN object, DROP COLUMN name;";
+				} else {
+					if ( !empty( $wpdb->last_error ) ) {
+						$errors[] = $wpdb->last_error;
 					}
-			} // switch
+				}
+				// revise user_capability table
+				// drop user_capability_cu and add columns
+				$user_capability_table = _groups_get_tablename( 'user_capability' );
+				$idx = $wpdb->get_results( "SHOW INDEX FROM $user_capability_table WHERE key_name = 'user_capability_cu';" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( is_array( $idx ) && count( $idx ) > 0 ) {
+					$queries[] =
+						"ALTER TABLE $user_capability_table " .
+						"DROP INDEX user_capability_cu, " .
+						"DROP PRIMARY KEY, " .
+						"ADD COLUMN `class` VARCHAR(100) NOT NULL DEFAULT '', " .
+						"ADD COLUMN `type` VARCHAR(100) NOT NULL DEFAULT '', " .
+						"ADD COLUMN object_id BIGINT UNSIGNED NOT NULL DEFAULT 0, " .
+						"ADD PRIMARY KEY (user_id, capability_id, `class`, `type`, object_id)" .
+						";";
+				} else {
+					if ( !empty( $wpdb->last_error ) ) {
+						$errors[] = $wpdb->last_error;
+					}
+				}
+				// revise group_capability table
+				// drop group_capability_cg and add columns
+				$group_capability_table = _groups_get_tablename( 'group_capability' );
+				$idx = $wpdb->get_results( "SHOW INDEX FROM $group_capability_table WHERE key_name = 'group_capability_cg';" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				if ( is_array( $idx ) && count( $idx ) > 0 ) {
+					$queries[] =
+						"ALTER TABLE $group_capability_table " .
+						"DROP INDEX group_capability_cg, " .
+						"DROP PRIMARY KEY, " .
+						"ADD COLUMN `class` VARCHAR(100) NOT NULL DEFAULT '', " .
+						"ADD COLUMN `type` VARCHAR(100) NOT NULL DEFAULT '', " .
+						"ADD COLUMN object_id BIGINT UNSIGNED NOT NULL DEFAULT 0, " .
+						"ADD PRIMARY KEY (group_id, capability_id, `class`, `type`, object_id)" .
+						";";
+				} else {
+					if ( !empty( $wpdb->last_error ) ) {
+						$errors[] = $wpdb->last_error;
+					}
+				}
+
+				// @todo add new caps
+
+			}
+
 			if ( !empty( $previous_version ) && version_compare( $previous_version, '2.0.0' ) < 0 ) {
 				self::set_default_capabilities();
 				Groups_WordPress::refresh_capabilities();
 			}
+
 			foreach ( $queries as $query ) {
 				if ( $wpdb->query( $query ) === false ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-					$result = false;
+					if ( !empty( $wpdb->last_error ) ) {
+						$errors[] = $wpdb->last_error;
+					}
+				}
+			}
+
+			if ( count( $errors ) > 0 ) {
+				foreach ( $errors as $error ) {
+					Groups_Log::log( $error, 'error' );
+					$groups_admin_messages[] = sprintf( '<div class="error">%s</div>', wp_kses_post( $error ) );
+				}
+				$result = false;
+			} else {
+				$version_updated = update_option( 'groups_plugin_version', GROUPS_CORE_VERSION, true );
+				if ( $version_updated ) {
+					set_transient( 'groups_plugin_updated', true, 60 );
+					wp_load_alloptions( true );
 				}
 			}
 		}
+
 		return $result;
 	}
 
@@ -780,5 +854,43 @@ class Groups_Controller {
 		}
 		return $key;
 	}
+
+	/**
+	 * Set or lift the maximum execution time.
+	 *
+	 * @param int $seconds number of seconds or 0 to lift the limit
+	 *
+	 * @return boolean success
+	 */
+	public static function set_time_limit( $seconds = 0 ) {
+		$success = false;
+		if ( is_numeric( $seconds ) ) {
+			$seconds = max( 0, intval( $seconds ) );
+		} else {
+			$seconds = 0;
+		}
+		if ( function_exists( 'set_time_limit' ) ) {
+			$success = @set_time_limit( $seconds );
+		} else if ( function_exists( 'ini_set' ) ) {
+			$success = @ini_set( 'max_execution_time', $seconds ) !== false;
+		}
+		return $success;
+	}
+
+	/**
+	 * Set whether a client disconnect should cause abort.
+	 *
+	 * @param boolean $enable
+	 */
+	public static function ignore_user_abort( $enable ) {
+		if ( is_bool( $enable ) ) {
+			if ( function_exists( 'ignore_user_abort' ) ) {
+				@ignore_user_abort( $enable );
+			} else if ( function_exists( 'ini_set' ) ) {
+				@ini_set( 'ignore_user_abort', $enable );
+			}
+		}
+	}
+
 }
 Groups_Controller::boot();

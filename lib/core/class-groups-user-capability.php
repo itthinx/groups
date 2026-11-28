@@ -58,39 +58,95 @@ class Groups_User_Capability {
 
 		$result = false;
 
-		$user_id = isset( $map['user_id'] ) ? $map['user_id'] : null;
-		$capability_id = isset( $map['capability_id'] ) ? $map['capability_id'] : null;
+		$user_id = $map['user_id'] ?? null;
+		$capability_id = $map['capability_id'] ?? null;
+		$class = $map['class'] ?? null;
+		$type = $map['type'] ?? null;
+		$object_id = $map['object_id'] ?? null;
 
-		// avoid nonsense requests
-		if ( !empty( $capability_id) ) {
-			// make sure user and capability exist
-			if ( ( false !== Groups_Utility::id( $user_id ) ) && get_user_by( 'id', $user_id ) && Groups_Capability::read( $capability_id ) ) {
-				$user_capability_table = _groups_get_tablename( 'user_capability' );
-				// don't try to create duplicate entries
-				// also it would raise an error for duplicate PK
-				if ( 0 === intval( $wpdb->get_var( $wpdb->prepare(
-					"SELECT COUNT(*) FROM $user_capability_table WHERE user_id = %d AND capability_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-					Groups_Utility::id( $user_id ),
-					Groups_Utility::id( $capability_id )
-				) ) ) ) {
-					$data = array(
-						'user_id' => Groups_Utility::id( $user_id ),
-						'capability_id' => Groups_Utility::id( $capability_id )
-					);
-					$formats = array( '%d', '%d' );
-					if ( $wpdb->insert( $user_capability_table, $data, $formats ) ) {
-						$result = true;
-						/**
-						 * Fires after a user-capability has been persisted.
-						 *
-						 * @param string|int $user_id
-						 * @param string|int $capability_id
-						 */
-						do_action( 'groups_created_user_capability', $user_id, $capability_id );
+		// make sure user and capability exist
+		if ( $user_id !== null && $capability_id !== null ) {
+			$user = get_user_by( 'id', $user_id );
+			if ( $user instanceof WP_User ) {
+				$user_id = Groups_Utility::id( $user->ID );
+				if ( $user_id ) {
+					$capability = new Groups_Capability( $capability_id );
+					$capability_id = Groups_Utility::id( $capability->get_capability_id() );
+					if ( $capability_id ) {
+						$user_capability_table = _groups_get_tablename( 'user_capability' );
+						// don't try to create duplicate entries
+
+						// @todo WIP adapt
+
+						$conditions = array(
+							"user_id = %d",
+							"capability_id = %d"
+						);
+						$values = array(
+							$user_id,
+							$capability_id
+						);
+						if ( $class === null ) {
+							$conditions[] = "class IS NULL";
+						} else {
+							$conditions[] = "class = %s";
+							$values[] = $class;
+						}
+						if ( $type === null ) {
+							$conditions[] = "type IS NULL";
+						} else {
+							$conditions[] = "type = %s";
+							$values[] = $type;
+						}
+						$object_id = Groups_Utility::id( $object_id );
+						if ( $object_id === false ) {
+							$object_id = null;
+						}
+						if ( $object_id === null ) {
+							$conditions[] = "object_id IS NULL";
+						} else {
+							$conditions[] = "object_id = %s";
+							$values[] = $object_id;
+						}
+						if ( 0 === intval( $wpdb->get_var( $wpdb->prepare(
+							"SELECT COUNT(*) FROM $user_capability_table WHERE " . implode( " AND ", $conditions ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+							$values
+						) ) ) ) {
+							$data = array(
+								'user_id' => $user_id,
+								'capability_id' => $capability_id
+							);
+							$formats = array( '%d', '%d' );
+							if ( $class !== null ) {
+								$data['class'] = $class;
+								$formats[] = '%s';
+							}
+							if ( $type !== null ) {
+								$data['type'] = $type;
+								$formats[] = '%s';
+							}
+							if ( $object_id !== null ) {
+								$data['object_id'] = $object_id;
+								$formats[] = '%d';
+							}
+							if ( $wpdb->insert( $user_capability_table, $data, $formats ) ) {
+								$result = true;
+								/**
+								 * Fires after a user-capability has been persisted.
+								 *
+								 * @param int $user_id
+								 * @param int $capability_id
+								 * @param string|null $class
+								 * @param string|null $type
+								 * @param int|null $object_id
+								 * @param int $user_capability_id
+								 */
+								do_action( 'groups_created_user_capability', $user_id, $capability_id, $class, $type, $object_id, $wpdb->insert_id );
+							}
+						}
 					}
 				}
 			}
-
 		}
 		return $result;
 	}
@@ -100,12 +156,17 @@ class Groups_User_Capability {
 	 *
 	 * @param int $user_id user's id
 	 * @param int $capability_id capability's id
+	 * @param string $class
+	 * @param string $type
+	 * @param int $object_id
 	 *
 	 * @return object upon success, otherwise false
 	 */
-	public static function read( $user_id, $capability_id ) {
+	public static function read( $user_id, $capability_id, $class = null, $type = null, $object_id = null ) {
 		global $wpdb;
 		$result = false;
+
+		// @todo WIP adapt
 
 		$user_capability_table = _groups_get_tablename( 'user_capability' );
 		$user_capability = $wpdb->get_row( $wpdb->prepare(

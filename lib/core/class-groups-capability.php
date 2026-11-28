@@ -210,7 +210,7 @@ class Groups_Capability {
 	}
 
 	/**
-	 * Provides the object ID.
+	 * Provides the capability's ID.
 	 *
 	 * @return int
 	 */
@@ -238,28 +238,34 @@ class Groups_Capability {
 	/**
 	 * Provides the capability's class.
 	 *
+	 * @deprecated since 5.0.0
+	 *
 	 * @return string
 	 */
 	public function get_class() {
-		return $this->class; // @phpstan-ignore property.notFound
+		return '';
 	}
 
 	/**
 	 * Provides the capability's object.
 	 *
+	 * @deprecated since 5.0.0
+	 *
 	 * @return string
 	 */
 	public function get_object() {
-		return $this->object; // @phpstan-ignore property.notFound
+		return '';
 	}
 
 	/**
 	 * Provides the capability's name.
 	 *
+	 * @deprecated since 5.0.0
+	 *
 	 * @return string
 	 */
 	public function get_name() {
-		return $this->name; // @phpstan-ignore property.notFound
+		return '';
 	}
 
 	/**
@@ -295,9 +301,6 @@ class Groups_Capability {
 	 * Possible properties:
 	 * - capability_id
 	 * - capability
-	 * - class
-	 * - object
-	 * - name
 	 * - description
 	 *
 	 * - group_ids groups that have the capability
@@ -315,9 +318,6 @@ class Groups_Capability {
 			switch ( $name ) {
 				case 'capability_id' :
 				case 'capability' :
-				case 'class' :
-				case 'object' :
-				case 'name' :
 				case 'description' :
 					$result = $this->capability->$name;
 					break;
@@ -357,11 +357,8 @@ class Groups_Capability {
 	 *
 	 * Possible keys in $map:
 	 *
-	 * - "capability" (required) - unique capability label, max 20 characters
-	 * - "class" (optional) - class the capability applies to, max 100 chars
-	 * - "object" (optional) - identifies object of that class, max 100 chars
-	 * - "name" (optional) - name it if you have to
-	 * - "description" (optional) - dito
+	 * - "capability" (required) - unique capability label, max 255 characters
+	 * - "description" (optional) - information about the capability
 	 *
 	 * @param array $map attributes, requires at least: "capability"
 	 *
@@ -374,9 +371,6 @@ class Groups_Capability {
 		$result = false;
 
 		$capability = isset( $map['capability'] ) ? $map['capability'] : null;
-		$class = isset( $map['class'] ) ? $map['class'] : null;
-		$object = isset( $map['object'] ) ? $map['object'] : null;
-		$name = isset( $map['name'] ) ? $map['name'] : null;
 		$description = isset( $map['description'] ) ? $map['description'] : null;
 
 		if ( !empty( $capability ) ) {
@@ -388,18 +382,6 @@ class Groups_Capability {
 					'capability' => $capability
 				);
 				$formats = array( '%s' );
-				if ( !empty( $class ) ) {
-					$data['class'] = $class;
-					$formats[] = '%s';
-				}
-				if ( !empty( $object ) ) {
-					$data['object'] = $object;
-					$formats[] = '%s';
-				}
-				if ( !empty( $name ) ) {
-					$data['name'] = $name;
-					$formats[] = '%s';
-				}
 				if ( !empty( $description ) ) {
 					$data['description'] = $description;
 					$formats[] = '%s';
@@ -544,9 +526,6 @@ class Groups_Capability {
 
 		$capability_id = isset( $map['capability_id'] ) ? $map['capability_id'] : null;
 		$capability = isset( $map['capability'] ) ? $map['capability'] : null;
-		$class = isset( $map['class'] ) ? $map['class'] : null;
-		$object = isset( $map['object'] ) ? $map['object'] : null;
-		$name = isset( $map['name'] ) ? $map['name'] : null;
 		$description = isset( $map['description'] ) ? $map['description'] : null;
 
 		if ( $capability_id !== null ) {
@@ -559,24 +538,12 @@ class Groups_Capability {
 				if ( $capability !== null ) {
 					$old_capability->capability = $capability;
 				}
-				if ( $class !== null ) {
-					$old_capability->class = $class;
-				}
-				if ( $object !== null ) {
-					$old_capability->object = $object;
-				}
-				if ( $name !== null ) {
-					$old_capability->name = $name;
-				}
 				if ( $description !== null ) {
 					$old_capability->description = $description;
 				}
 				$rows = $wpdb->query( $wpdb->prepare(
-					"UPDATE $capability_table SET capability = %s, class = %s, object = %s, name = %s, description = %s WHERE capability_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					"UPDATE $capability_table SET capability = %s, description = %s WHERE capability_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					$old_capability->capability,
-					$old_capability->class,
-					$old_capability->object,
-					$old_capability->name,
 					$old_capability->description,
 					Groups_Utility::id( $capability_id )
 				) );

@@ -255,11 +255,10 @@ function groups_admin_capabilities() {
 	$orderby = groups_sanitize_get( 'orderby' );
 	switch ( $orderby ) {
 		case 'capability_id' :
-		case 'capability' :
 		case 'description' :
 			break;
 		default:
-			$orderby = 'name';
+			$orderby = 'capability';
 	}
 
 	$order = groups_sanitize_get( 'order' );
