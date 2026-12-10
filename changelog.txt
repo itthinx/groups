@@ -1,5 +1,10 @@
 == Groups by itthinx - changelog.txt
 
+2026-12-10 - version 4.10.1
+* Update - WordPress 7.2 compatible.
+* Update - WooCommerce 11.3 compatible.
+* Fix - Post access denied REST response filter rest_prepare_${post_type} provides expected WP_REST_Response object instead of array.
+
 2026-11-25 - version 4.10.0
 * Update - WordPress 7.2 compatible.
 * Update - WooCommerce 11.3 compatible.

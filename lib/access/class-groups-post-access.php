@@ -181,10 +181,9 @@ class Groups_Post_Access {
 	 */
 	public static function rest_prepare_post( $response, $post, $request ) {
 		if ( isset( $post->ID ) && !self::user_can_read_post( $post->ID ) ) {
-			$response = array(
-				'code' => 'rest_post_invalid_id',
-				'message' => __( 'Invalid post ID.' ), // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
-				'data' => array( 'status' => 404 )
+			$response = new WP_REST_Response(
+				array( 'code' => 'rest_post_invalid_id', 'error' => 'Invalid post ID.' ),
+				404
 			);
 		}
 		return $response;
