@@ -60,6 +60,7 @@ class Groups_Extra {
 	 */
 	public static function init() {
 		add_filter( 'woocommerce_product_is_visible', array( __CLASS__, 'woocommerce_product_is_visible' ), 10, 2 );
+		add_filter( 'woocommerce_is_purchasable', array( __CLASS__, 'woocommerce_is_purchasable' ), 10, 2 );
 		add_filter( 'groups_comment_access_comment_count_where', array( __CLASS__, 'groups_comment_access_comment_count_where'), 10, 2 );
 		add_filter( 'groups_post_access_posts_where_query_get_post_types', array( __CLASS__, 'groups_post_access_posts_where_query_get_post_types' ), 10, 3 );
 		add_filter( 'woocommerce_duplicate_product_capability', array( __CLASS__, 'woocommerce_duplicate_product_capability' ) );
@@ -97,6 +98,45 @@ class Groups_Extra {
 			$visible = Groups_Post_Access::user_can_read_post( $product_id );
 		}
 		return $visible;
+	}
+
+	/**
+	 * Keep customers from purchasing products that they cannot access.
+	 *
+	 * @since 4.12.0
+	 *
+	 * @param boolean $purchasable
+	 * @param WC_Product $product
+	 *
+	 * @return boolean
+	 */
+	public static function woocommerce_is_purchasable( $purchasable, $product ) {
+		if ( $purchasable ) {
+			$purchasable = Groups_Post_Access::user_can_read_post( $product->get_id() );
+			if ( !$purchasable ) {
+				add_filter( 'woocommerce_product_get_name', array( __CLASS__, 'woocommerce_product_get_name' ), 10, 2 );
+			}
+		}
+		return $purchasable;
+	}
+
+	/**
+	 * Empty name for protected product.
+	 *
+	 * @since 4.12.0
+	 *
+	 * @param string $value
+	 * @param WC_Product $product
+	 *
+	 * @return string
+	 */
+	public static function woocommerce_product_get_name( $value, $product ) {
+		remove_filter( 'woocommerce_product_get_name', array( __CLASS__, 'woocommerce_product_get_name' ), 10 );
+		if ( !Groups_Post_Access::user_can_read_post( $product->get_id() ) ) {
+			// Empty name so "This item is not available for purchase." is included in message instead of actual product name.
+			$value = '';
+		}
+		return $value;
 	}
 
 	/**
