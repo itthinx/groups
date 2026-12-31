@@ -3,7 +3,8 @@
 2026-12-31 - version 4.12.0
 * Update - WordPress 7.2 compatible.
 * Update - WooCommerce 11.4 compatible.
-* Update - Keep customers from purchasing products that they cannot access. Credits for the improvement suggestion go to Ipul.
+* Update - Keep customers from purchasing products that they cannot access. Credit for the improvement suggestion goes to Ipul.
+* Update - Restrict access to comment data for users who cannot access corresponding posts. Credit for suggesting a fix goes to Mohammed Hussein.
 
 2026-12-27 - version 4.11.0
 * Update - WordPress 7.2 compatible.

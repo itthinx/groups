@@ -52,6 +52,7 @@ class Groups_Comment_Access {
 		// add_filter( 'the_comments', array( __CLASS__, 'the_comments' ), 10, 2 );
 		add_filter( 'wp_count_comments', array( __CLASS__, 'wp_count_comments' ), 999, 2 ); // see wp-includes/comment.php function wp_count_comments(...)
 		add_filter( 'get_comments_number', array( __CLASS__, 'get_comments_number' ), 10, 2 );
+		add_filter( 'get_comment', array( __CLASS__, 'get_comment' ), 10 );
 	}
 
 	/**
@@ -378,5 +379,24 @@ class Groups_Comment_Access {
 		// unset( $stats['awaiting_moderation'] );
 		return (object) $comment_count;
 	}
+
+	/**
+	 * Guard access to individual comments on protected posts.
+	 *
+	 * @since 4.12.0
+	 *
+	 * @param WP_Comment|null $comment
+	 *
+	 * @return WP_Comment|null
+	 */
+	public static function get_comment( $comment ) {
+		if ( $comment instanceof WP_Comment ) {
+			if ( !Groups_Post_Access::user_can_read_post( $comment->comment_post_ID ?? 0 ) ) {
+				$comment = null;
+			}
+		}
+		return $comment;
+	}
+
 }
 Groups_Comment_Access::init();
